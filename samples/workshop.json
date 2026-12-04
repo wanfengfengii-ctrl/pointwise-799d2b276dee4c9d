@@ -1,0 +1,6 @@
+{
+  "panel": {"panel": "Tile-A", "revision": "D1", "title": "三格试片", "cells": [1, 2, 3], "eligible": [1, 2, 3]},
+  "glazes": {"red": "红釉", "blue": "蓝釉"},
+  "brush": {"brush": "P", "label": "平头试釉刷"},
+  "class": {"session": "S1", "desk": "南窗一桌", "targets": [2, 1], "glaze": "red", "notes": "比较逆序施涂的两格样片"}
+}
