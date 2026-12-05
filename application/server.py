@@ -2,7 +2,8 @@ import argparse
 
 from application.receipts import find_receipt
 from application.store import initialize_teaching_store, teaching_transaction
-from application.strokes import apply_stroke
+from application.strokes import apply_any
+from application.wet import apply_wet_coat, read_receipt_with_slip, wet_status
 from application.workbench import build_workbench_view, render_workbench
 from design.glazes import list_glazes, register_glaze
 from design.panels import read_revision, register_revision
@@ -31,7 +32,8 @@ class TeachingRequestHandler(WorkshopHandler):
             + form('冻结作业', '/release', (('revision', '修订号', 'D1'), ('glaze', '釉种号', 'red'),
                                            ('targets', '目标格，以逗号分隔', '1,2')))
             + form('登记场次', '/session', (('session', '场次号', 'S1'), ('desk', '桌位', '南窗一桌')))
-            + form('开放试涂', '/open', (('session', '场次号', 'S1'), ('release', '作业号', ''), ('issue', '领刷号', '')))
+            + form('开放试涂', '/open', (('session', '场次号', 'S1'), ('release', '作业号', ''),
+                                        ('issue', '领刷号', ''), ('wet_cell', '可选湿印格', '')))
         )
         lookups = (form('打开试涂页', '/workbench', (('session', '场次号', 'S1'),), method='get')
                    + form('核对讲评', '/review', (('session', '场次号', 'S1'),), method='get')
@@ -48,7 +50,7 @@ class TeachingRequestHandler(WorkshopHandler):
         if route == '/':
             return self.home()
         if route == '/review':
-            result = review_status(path, fields.get('session'))
+            result = review_status(path, fields.get('session'), self.server.peer)
             if result['state'] == 'closed':
                 return 200, result, render_book(result)
             body = detail('现场讲评', result)
@@ -68,9 +70,14 @@ class TeachingRequestHandler(WorkshopHandler):
             elif route == '/workbench':
                 result = build_workbench_view(db, identifier(fields.get('session'), 'session'))
                 return 200, result, render_workbench(result)
+            elif route == '/wet-station':
+                result = wet_status(db, identifier(fields.get('session'), 'session'))
+                if result is None:
+                    raise Problem(404, 'wet_missing', '本场没有选定湿印格')
+                return 200, result, detail('本场湿印工地', result)
             elif route == '/receipt':
-                result = find_receipt(db, identifier(fields.get('session'), 'session'),
-                                      identifier(fields.get('operation'), 'operation'))
+                result = read_receipt_with_slip(db, identifier(fields.get('session'), 'session'),
+                                                 identifier(fields.get('operation'), 'operation'))
                 if result is None:
                     raise Problem(404, 'receipt_missing', '该场次没有此操作号的原执')
                 return 200, result, self.receipt_page(result)
@@ -88,16 +95,22 @@ class TeachingRequestHandler(WorkshopHandler):
         session = fields.get('session')
         if route == '/open':
             result = open_session(path, self.server.peer, session,
-                                  self.input_integer(fields.get('release')), self.input_integer(fields.get('issue')))
+                                  self.input_integer(fields.get('release')), self.input_integer(fields.get('issue')),
+                                  self.input_integer(fields.get('wet_cell')))
             jump = link('/workbench', '进入本场试涂', session=session)
             return 200, result, detail('场次已开放', result, (jump,))
         if route == '/apply':
-            result = apply_stroke(path, session, self.input_integer(fields.get('cell')), fields.get('brush'), fields.get('operation'))
+            result = apply_any(path, session, self.input_integer(fields.get('cell')),
+                               fields.get('brush'), fields.get('operation'))
             return 200, result, self.receipt_page(result)
         if route == '/finish':
-            result = finish_session(path, session, fields.get('notes', ''))
+            result = finish_session(path, session, fields.get('notes', ''), self.server.peer)
             next_links = (link('/book', '按原册号查领', book=result['book']), link(self.server.peer, '到备料台归还清洗'))
             return 201, result, detail('已签存讲评册', {'book': result['book']}, next_links) + render_book(result)
+        if route == '/press-check':
+            from review.eligibility import store_press_check
+            result = store_press_check(path, fields)
+            return 200, result, detail('已记录实压核对', result)
         if route not in ('/glazes', '/revision', '/release', '/session'):
             raise Problem(404, 'route_missing', '没有此试涂讲评台入口')
         with teaching_transaction(path) as db:
@@ -123,6 +136,8 @@ class TeachingRequestHandler(WorkshopHandler):
         session = receipt['session']
         links = (link('/workbench', '回试涂页', session=session), link('/review', '核对讲评', session=session),
                  link('/receipt', '按原号查执', session=session, operation=receipt['operation']))
+        if receipt.get('slip'):
+            links = links + (link('/wet-station', '查看本场湿印工地', session=session),)
         return detail('实涂原执', receipt, links)
 
 

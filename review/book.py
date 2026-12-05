@@ -12,9 +12,11 @@ CREATE TABLE IF NOT EXISTS books (
 '''
 
 
-def seal_book(db, station, sheet, coverage, notes):
+def seal_book(db, station, sheet, coverage, notes, wet=None):
     snapshot = {'session': station['session'], 'desk': station['desk'], 'brush': station['brush'],
                 'issue': station['issue'], 'fill': station['fill'], 'release': sheet, 'notes': notes, **coverage}
+    if wet is not None:
+        snapshot['wet'] = wet
     cursor = db.execute('INSERT INTO books (session, snapshot) VALUES (?, ?)',
                         (station['session'], json.dumps(snapshot, ensure_ascii=False)))
     return {'book': cursor.lastrowid, **snapshot}

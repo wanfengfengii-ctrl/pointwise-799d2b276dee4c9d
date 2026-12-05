@@ -108,6 +108,64 @@ def main():
                            'review/coverage.py', 'review/eligibility.py', 'review/book.py', 'bench/cleanup.py'],
             'oracle': '手算原稿顺序下覆盖格是 1、2，各一格。台上先涂 2 后涂 1，所以册内 A2 在 A1 前。'
         }, ensure_ascii=False))
+    wet_scenario(job, revision, brush)
+
+
+def wet_scenario(job, revision, brush):
+    import os
+    from pathlib import Path
+    teaching_path = Path('/tmp') / 'pottery-wet-teaching.json'
+    bench_path = Path('/tmp') / 'pottery-wet-bench.json'
+
+    def set_clocks(teaching, bench):
+        teaching_path.write_text(json.dumps(teaching), encoding='utf-8')
+        bench_path.write_text(json.dumps(bench), encoding='utf-8')
+        os.environ['WETPRINT_TEACHING_CLOCKS'] = str(teaching_path)
+        os.environ['WETPRINT_BENCH_CLOCKS'] = str(bench_path)
+
+    with TemporaryDirectory(prefix='pottery-wet-demo-') as directory:
+        set_clocks({'T': {'run': 'T1', 'second': 100}}, {'T': {'run': 'T1', 'second': 100}})
+        with running_workshop(directory) as (teaching, bench):
+            release = expect(request(teaching, '/release', fields={
+                'revision': revision, 'glaze': job['glaze'], 'targets': '1,2'}, form_body=True), 201)
+            expect(request(teaching, '/session', fields={'session': job['session'], 'desk': job['desk']}, page=True), 201)
+            issue = expect(request(bench, '/load', fields={'session': job['session'], 'glaze': job['glaze'],
+                                                           'brush': brush}, form_body=True), 201)
+            expect(request(teaching, '/open', fields={'session': job['session'], 'release': release['release'],
+                                                     'issue': issue['issue'], 'wet_cell': '1'}, form_body=True), 200)
+            coat = expect(request(teaching, '/apply', fields={'session': job['session'], 'cell': 1,
+                                                             'brush': brush, 'operation': 'C1'}, form_body=True), 200)
+            expect(request(teaching, '/apply', fields={'session': job['session'], 'cell': 2,
+                                                      'brush': brush, 'operation': 'A2'}, form_body=True), 200)
+            trials = {}
+            for second in (159, 160, 190, 191):
+                set_clocks({'T': {'run': 'T1', 'second': 100}}, {'T': {'run': 'T1', 'second': second}})
+                status, _ = request(bench, '/wet-press', fields={'slip': coat['slip'], 'operation': f'V{second}'},
+                                    form_body=True)
+                trials[second] = status
+            press = expect(request(bench, '/wet-press-receipt', query={'session': job['session'], 'operation': 'V160'}), 200)
+            press = expect(request(bench, '/wet-press-receipt', query={'session': job['session'], 'operation': 'V160'}), 200)
+            book = expect(request(teaching, '/finish', fields={'session': job['session'], 'notes': job['notes']},
+                                 form_body=True), 201)
+        set_clocks({}, {})
+        expected = {'159': 409, '160': 201, '190': 201, '191': 409}
+        actual = {str(second): status for second, status in trials.items()}
+        press_expected = {'cell': 1, 'coat': 'C1', 'duration': {'lo': 60, 'hi': 60, 'exact': True}}
+        press_actual = {'cell': press['cell'], 'coat': press['coat'], 'duration': press['duration']}
+        book_actual = {'coverage': book['coverage'], 'covered': book['covered'], 'verified': book['wet']['verified']}
+        book_expected = {'coverage': 2, 'covered': [1, 2], 'verified': ['V160', 'V190']}
+        if actual != expected or press_actual != press_expected or book_actual != book_expected:
+            raise AssertionError((actual, press_actual, book_actual))
+        print('POINTWISE_SCENARIO ' + json.dumps({
+            'case_id': 'W1',
+            'input': {'wet_cell': 1, 'coat_second': 100, 'trials': [159, 160, 190, 191]},
+            'expected': expected, 'actual': actual,
+            'press_expected': press_expected, 'press_actual': press_actual,
+            'book_expected': book_expected, 'book_actual': book_actual,
+            'code_paths': ['wetprint.py', 'wetprint_clock.py', 'application/wet.py', 'bench/wet.py',
+                           'review/eligibility.py', 'review/coverage.py', 'session/opening.py'],
+            'oracle': '随片计时同一任次 T1：底涂 100，实压 159 历时 59 秒拒绝、160 为 60 秒可办、190 为 90 秒可办、191 为 91 秒拒绝。'
+        }, ensure_ascii=False))
 
 
 if __name__ == '__main__':

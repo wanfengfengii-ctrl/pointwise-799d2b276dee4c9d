@@ -16,9 +16,10 @@ def initialize_bench_store(path):
     from bench.cleanup import CLEAN_SCHEMA
     from bench.issue import ISSUE_SCHEMA
     from bench.loading import LOADING_SCHEMA
+    from bench.wet import WET_PRESS_SCHEMA
 
     sample = read_sample()
     with closing(connect_bench_store(path)) as db:
-        install_schema(db, (BRUSH_SCHEMA, LOADING_SCHEMA, ISSUE_SCHEMA, CLEAN_SCHEMA))
+        install_schema(db, (BRUSH_SCHEMA, LOADING_SCHEMA, ISSUE_SCHEMA, CLEAN_SCHEMA, WET_PRESS_SCHEMA))
     with bench_transaction(path) as db:
         seed_sample_brush(db, sample['brush'])

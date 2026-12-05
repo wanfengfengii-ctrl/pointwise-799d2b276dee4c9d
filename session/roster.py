@@ -10,11 +10,18 @@ CREATE TABLE IF NOT EXISTS sessions (
     issue_id INTEGER,
     fill_id INTEGER,
     brush TEXT,
+    wet_cell INTEGER,
     CHECK ((state = 'pending' AND release_id IS NULL AND issue_id IS NULL AND fill_id IS NULL AND brush IS NULL) OR
            (state IN ('open', 'closed') AND release_id IS NOT NULL AND issue_id IS NOT NULL AND
             fill_id IS NOT NULL AND brush IS NOT NULL))
 );
 '''
+
+
+def ensure_session_columns(db):
+    columns = {row['name'] for row in db.execute('PRAGMA table_info(sessions)')}
+    if 'wet_cell' not in columns:
+        db.execute('ALTER TABLE sessions ADD COLUMN wet_cell INTEGER')
 
 
 def register_session(db, session, desk):
@@ -28,7 +35,7 @@ def register_session(db, session, desk):
 
 def read_session(db, session):
     return one(db, '''SELECT id AS session, desk, state, release_id AS release,
-                             issue_id AS issue, fill_id AS fill, brush
+                             issue_id AS issue, fill_id AS fill, brush, wet_cell
                       FROM sessions WHERE id = ?''', (session,))
 
 
